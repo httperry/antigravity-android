@@ -10,15 +10,25 @@ _ARM64_TOKEN_SETUP = rb"(?:....){1,2}\x03\x10\x06\xa9"
 SIG_MGR_RAW = re.compile(rb"(\x03\x20\x40\x39" + _ARM64_TBZ_W3_BIT0 + _ARM64_TOKEN_SETUP + rb")", re.S)
 SIG_MGR_PATCHED = re.compile(rb"(\x23\x00\x80\x52\x03\x20\x00\x39" + _ARM64_TOKEN_SETUP + rb")", re.S)
 REPL_MGR = b"\x23\x00\x80\x52\x03\x20\x00\x39"
+SIG_V2_PREFIX = b"\xe4\x67\x40\xf9\x80\x00\x40\xf9"
+SIG_V2_SUFFIX = b"\xe1\x03\x40\xb2\xe3\x03\x1f\xaa"
+SIG_V2_RAW = re.compile(rb"(" + re.escape(SIG_V2_PREFIX) + rb"\x82\x40\x40\x39" + re.escape(SIG_V2_SUFFIX) + rb")")
+SIG_V2_PATCHED = re.compile(rb"(" + re.escape(SIG_V2_PREFIX) + rb"\x22\x00\x80\x52" + re.escape(SIG_V2_SUFFIX) + rb")")
+REPL_V2 = SIG_V2_PREFIX + b"\x22\x00\x80\x52" + SIG_V2_SUFFIX
+
 EXPECTED_COUNT = 1
 
-def scan(data: bytes) -> Tuple[List[int], List[int]]:
+def scan(data: bytes) -> Tuple[List[int], List[int], bytes]:
     raw = [m.start(1) for m in SIG_MGR_RAW.finditer(data)]
     pat = [m.start(1) for m in SIG_MGR_PATCHED.finditer(data)]
-    return raw, pat
+    if raw or pat:
+        return raw, pat, REPL_MGR
+    raw_v2 = [m.start(1) for m in SIG_V2_RAW.finditer(data)]
+    pat_v2 = [m.start(1) for m in SIG_V2_PATCHED.finditer(data)]
+    return raw_v2, pat_v2, REPL_V2
 
 def apply(data: bytearray, verify: bool = False, dry_run: bool = False, allow_missing: bool = False) -> Tuple[bool, Dict[str, Any]]:
-    raw, pat = scan(data)
+    raw, pat, repl = scan(data)
     total = len(raw) + len(pat)
 
     info = {
@@ -52,7 +62,7 @@ def apply(data: bytearray, verify: bool = False, dry_run: bool = False, allow_mi
 
     if not dry_run:
         for off in raw:
-            data[off:off + len(REPL_MGR)] = REPL_MGR
+            data[off:off + len(repl)] = repl
         info["status"] = "patched"
     else:
         info["status"] = "dry_run"

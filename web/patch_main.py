@@ -10,6 +10,60 @@ import sys
 import os
 import re
 
+def _patch_appearance_v2(content):
+    # 2.41.1+ Appearance screen:
+    # var RDc=()=>{...return H.createElement(aU,{title:g,description:h},H.createElement(BU,{screen:"Appearance"}),...)}
+    app_pattern = re.compile(
+        r'(var\s+[A-Za-z0-9_$]+=\(\)=>\{)(.*?([A-Za-z0-9_$]+)\.createElement\([A-Za-z0-9_$]+,\{screen:"Appearance"\}\))',
+        re.S,
+    )
+    app_match = app_pattern.search(content)
+    if not app_match:
+        return None
+
+    react_id = app_match.group(3)
+    # Find switch-row component: var aCc=({label:a,description:b,checked:c,onCheckedChange:d,...})=>
+    sw_match = re.search(
+        r'var\s+([A-Za-z0-9_$]+)=\(\{label:[A-Za-z0-9_$]+,description:[A-Za-z0-9_$]+,checked:[A-Za-z0-9_$]+,onCheckedChange:',
+        content,
+    )
+    if not sw_match:
+        return None
+    switch_row = sw_match.group(1)
+
+    # Optionally wrap in card/group containers (dU, bU) if present near seasonal-touches-setting-row
+    wrap_open = ""
+    wrap_close = ""
+    st_idx = content.find("seasonal-touches-setting-row")
+    if st_idx != -1:
+        win = content[max(0, st_idx - 500):st_idx]
+        card_m = re.search(
+            rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),null,{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),null,{re.escape(react_id)}\.createElement\([A-Za-z0-9_$]+,null\)\)\)',
+            win,
+        )
+        if card_m:
+            outer_card, inner_card = card_m.group(1), card_m.group(2)
+            wrap_open = f"{react_id}.createElement({outer_card},null,{react_id}.createElement({inner_card},null,"
+            wrap_close = "))"
+
+    hooks = (
+        f"var [isDesktop,setIsDesktop]=(0,{react_id}.useState)(()=>{{"
+        "try{if(window.Android&&typeof window.Android.isDesktopMode==='function')return window.Android.isDesktopMode();"
+        "var s=localStorage.getItem('ag_desktop_mode');return s===null?!1:s==='true'}catch(_){return !1}});"
+        f"var onDesktopToggle=(0,{react_id}.useCallback)(v=>{{"
+        "setIsDesktop(v);try{localStorage.setItem('ag_desktop_mode',String(v));"
+        "if(window.Android&&typeof window.Android.setDesktopMode==='function')window.Android.setDesktopMode(v)}catch(_){}},[]);"
+    )
+    toggle_el = (
+        f',{wrap_open}{react_id}.createElement({switch_row},'
+        '{label:"Desktop Mode",description:"Use desktop viewport and user agent for the workspace",'
+        f'checked:isDesktop,onCheckedChange:onDesktopToggle}}){wrap_close}'
+    )
+
+    replacement = app_match.group(1) + hooks + app_match.group(2) + toggle_el
+    return content[:app_match.start()] + replacement + content[app_match.end():]
+
+
 def patch_main(file_path):
     if not os.path.isfile(file_path):
         print(f"[web-patch] file not found: {file_path}", file=sys.stderr)
@@ -22,6 +76,15 @@ def patch_main(file_path):
         print("[web-patch] Desktop Mode toggle already present in main.js")
         return True
 
+    # Try 2.41.1+ Appearance screen layout first
+    patched = _patch_appearance_v2(content)
+    if patched is not None:
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(patched)
+        print("[web-patch] Successfully patched Desktop Mode toggle into main.js (v2 Appearance screen)")
+        return True
+
+    # Legacy fallback:
     # 1. State hook injection pattern in Appearance component:
     # Matches: var C=g!==3,D=g!==2,E=F=>G=>{F===t&&v(G)}; or legacy var B=f!==3,C=f!==2,D=E=>G=>{E===r&&u(G)};
     hook_pattern = re.compile(r'(var\s+[A-Za-z0-9_$]+=[A-Za-z0-9_$]+!==3,\s*[A-Za-z0-9_$]+=[A-Za-z0-9_$]+!==2,\s*[A-Za-z0-9_$]+=[A-Za-z0-9_$]+=>\s*[A-Za-z0-9_$]+=>\{.*?\};)')

@@ -85,10 +85,17 @@ class TestBuilder(unittest.TestCase):
         cmd_r = ["bash", os.path.join(BUILDER_DIR, "02_r_java.sh"), gen_dir, manifest, res_dir, android_jar, overlay_res]
         res = subprocess.run(cmd_r, capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertNotIn("Generating fallback com.agy.R", res.stdout)
+        with open(os.path.join(project_root, "config", "app.env"), encoding="utf-8") as f:
+            app_env = dict(line.strip().split("=", 1) for line in f if line.strip() and not line.strip().startswith("#") and "=" in line)
+        pkg_rel = app_env.get("PKG", "com.agy")
+        pkg_dev = app_env.get("PKG_DEV", "com.agy.dev")
+        if pkg_rel == "com.agy":
+            self.assertNotIn("Generating fallback com.agy.R", res.stdout)
+        else:
+            self.assertIn("Generating fallback com.agy.R", res.stdout)
         self.assertTrue(os.path.isfile(os.path.join(gen_dir, "com", "agy", "R.java")))
 
-        # Test dev mode (com.agy.dev) -> generates both com.agy.dev.R and fallback com.agy.R
+        # Test dev mode -> generates both <PKG_DEV>.R and fallback com.agy.R
         build_dir_dev = os.path.join(self.tmp_dir, "build_dev")
         subprocess.run(cmd_cfg[:2] + [build_dir_dev], check=True, cwd=project_root, env={**os.environ, "DEV_MODE": "1"})
         gen_dir_dev = os.path.join(build_dir_dev, "gen")
@@ -100,7 +107,7 @@ class TestBuilder(unittest.TestCase):
         self.assertEqual(res_dev.returncode, 0, res_dev.stderr)
         self.assertIn("Generating fallback com.agy.R", res_dev.stdout)
         self.assertTrue(os.path.isfile(os.path.join(gen_dir_dev, "com", "agy", "R.java")))
-        self.assertTrue(os.path.isfile(os.path.join(gen_dir_dev, "com", "agy", "dev", "R.java")))
+        self.assertTrue(os.path.isfile(os.path.join(gen_dir_dev, *pkg_dev.split("."), "R.java")))
 
     def test_03_and_04_compile_and_dex_argfile(self):
         import subprocess

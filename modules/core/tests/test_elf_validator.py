@@ -31,7 +31,10 @@ class TestElfValidator(unittest.TestCase):
             elf_header.validate_elf_header(self.archive_path)
 
     def test_03_checksum_verification(self):
-        expected_archive_sha = "a48ddf734b66d5bd5b087e2170a5219283793a27eea494648b09abf65e74e3fe"
+        import json
+        spec_path = os.path.join(MODULE_ROOT, "spec", "checksums.json")
+        with open(spec_path, "r", encoding="utf-8") as f:
+            expected_archive_sha = json.load(f)["archive"]["sha256"]
         self.assertTrue(checksum_checker.verify_checksum(self.archive_path, expected_archive_sha))
 
 if __name__ == "__main__":
