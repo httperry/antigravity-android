@@ -13,15 +13,22 @@ import re
 def _patch_appearance_v2(content):
     # 2.41.1+ Appearance screen:
     # var RDc=()=>{...return H.createElement(aU,{title:g,description:h},H.createElement(BU,{screen:"Appearance"}),...)}
-    app_pattern = re.compile(
-        r'(var\s+[A-Za-z0-9_$]+=\(\)=>\{)(.*?([A-Za-z0-9_$]+)\.createElement\([A-Za-z0-9_$]+,\{screen:"Appearance"\}\))',
-        re.S,
+    screen_m = re.search(
+        r'([A-Za-z0-9_$]+)\.createElement\([A-Za-z0-9_$]+,\{screen:"Appearance"\}\)',
+        content,
     )
-    app_match = app_pattern.search(content)
-    if not app_match:
+    if not screen_m:
         return None
 
-    react_id = app_match.group(3)
+    react_id = screen_m.group(1)
+    win_start = max(0, screen_m.start() - 600)
+    win = content[win_start:screen_m.start()]
+    fn_matches = list(re.finditer(r'var\s+[A-Za-z0-9_$]+=\(\)=>\{', win))
+    if not fn_matches:
+        return None
+    fn_match = fn_matches[-1]
+    fn_body_start = win_start + fn_match.end()
+
     # Find switch-row component: var aCc=({label:a,description:b,checked:c,onCheckedChange:d,...})=>
     sw_match = re.search(
         r'var\s+([A-Za-z0-9_$]+)=\(\{label:[A-Za-z0-9_$]+,description:[A-Za-z0-9_$]+,checked:[A-Za-z0-9_$]+,onCheckedChange:',
@@ -36,10 +43,10 @@ def _patch_appearance_v2(content):
     wrap_close = ""
     st_idx = content.find("seasonal-touches-setting-row")
     if st_idx != -1:
-        win = content[max(0, st_idx - 500):st_idx]
+        st_win = content[max(0, st_idx - 500):st_idx]
         card_m = re.search(
             rf'{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),null,{re.escape(react_id)}\.createElement\(([A-Za-z0-9_$]+),null,{re.escape(react_id)}\.createElement\([A-Za-z0-9_$]+,null\)\)\)',
-            win,
+            st_win,
         )
         if card_m:
             outer_card, inner_card = card_m.group(1), card_m.group(2)
@@ -60,8 +67,13 @@ def _patch_appearance_v2(content):
         f'checked:isDesktop,onCheckedChange:onDesktopToggle}}){wrap_close}'
     )
 
-    replacement = app_match.group(1) + hooks + app_match.group(2) + toggle_el
-    return content[:app_match.start()] + replacement + content[app_match.end():]
+    return (
+        content[:fn_body_start]
+        + hooks
+        + content[fn_body_start:screen_m.end()]
+        + toggle_el
+        + content[screen_m.end():]
+    )
 
 
 def patch_main(file_path):

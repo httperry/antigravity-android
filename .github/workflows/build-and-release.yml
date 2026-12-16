@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release Tag (e.g. v2.4.3)'
+        description: 'Release Tag (e.g. v2.4.4)'
         required: false
-        default: 'v2.4.3'
+        default: 'v2.4.4'
       draft:
         description: 'Create Draft Release'
         type: boolean
