@@ -156,6 +156,11 @@ cp -f "$SCRIPT_DIR/main.js" "$GEN_DIR/main.js"
 python3 "$SCRIPT_DIR/patch_main.py" "$GEN_DIR/main.js" \
     || die "web/patch_main.py failed"
 
+if [ -d "$SCRIPT_DIR/i18n" ]; then
+    rm -rf "$GEN_DIR/i18n"
+    cp -r "$SCRIPT_DIR/i18n" "$GEN_DIR/i18n"
+fi
+
 printf 'web: generated %d bundle(s) from %d fragment(s)\n' \
     "${#bundle_names[@]}" "$src_count"
 i=0
